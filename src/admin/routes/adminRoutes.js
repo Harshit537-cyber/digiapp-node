@@ -31,8 +31,8 @@ const verifyAdmin = require('../middlewares/adminAuth'); // Ensure this path is 
 const upload = require('../../middlewares/upload'); // Correct path relative to adminRoutes.js
 const verifyToken = require('../../middlewares/auth.middlewares');
 
-// Public Admin Routes (for Admin authentication)
-router.post('/register', adminRegister);
+// Admin Register (Protected: Only Admin can create another Admin)
+router.post('/register', verifyAdmin, upload.single('profilePhoto'), adminRegister);
 router.post('/login', adminLogin);
 // plans routes
 router.post("/create-plan", verifyAdmin, createPlan);
@@ -43,7 +43,7 @@ router.get("/get-plan-by-id/:planId", verifyAdmin,getPlanById );
 router.get("/search-plan", verifyAdmin, searchPlans)
 // Admin Management Routes (Protected by verifyAdmin)
 router.get('/all', verifyAdmin, getAllAdmins);
-router.put('/update/:id', verifyAdmin, updateAdmin);
+router.put('/update/:id', verifyAdmin, upload.single('profilePhoto'), updateAdmin);
 router.delete('/delete/:id', verifyAdmin, deleteAdmin);
 
 // Dashboard Routes (Protected by verifyAdmin)

@@ -11,35 +11,124 @@ const BloodRequest = require("../../models/BloodRequest");
 const Business = require("../../models/Business");
 const Item = require("../../models/Item");
 const PlanConfig = require("../../models/PlanConfig");
-// --- REGISTER API (For Admins) ---
+// --- REGISTER API (For Admins - Created only by an authenticated Admin) ---
 exports.adminRegister = async (req, res) => {
   try {
-    const { email, password, name } = req.body;
+    const { mobile, fullName, gender, email, password } = req.body;
 
-    const existingAdmin = await Admin.findOne({ email });
-    if (existingAdmin) {
-      return res.status(400).json({ message: "Admin already exists" });
+    if (!mobile || !fullName || !gender) {
+      if (req.file && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      return res.status(400).json({
+        success: false,
+        message: "Mobile, fullName, and gender are required"
+      });
     }
 
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
+    const cleanGender = gender.toString().trim().toLowerCase();
+    const allowedGenders = ["male", "female", "other"];
+    if (!allowedGenders.includes(cleanGender)) {
+      if (req.file && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      return res.status(400).json({
+        success: false,
+        message: "Gender must be male, female, or other"
+      });
+    }
 
-    const newAdmin = new Admin({
-      email,
-      name,
-      password: hashedPassword,
-      role: "admin",
+    const cleanMobile = mobile.toString().trim();
+    const existingUser = await User.findOne({ mobile: cleanMobile });
+    if (existingUser) {
+      if (req.file && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      return res.status(409).json({
+        success: false,
+        message: "User or Admin already registered with this mobile number"
+      });
+    }
+
+    if (email) {
+      const cleanEmail = email.toString().trim().toLowerCase();
+      const existingEmail = await User.findOne({ email: cleanEmail });
+      if (existingEmail) {
+        if (req.file && fs.existsSync(req.file.path)) {
+          fs.unlinkSync(req.file.path);
+        }
+        return res.status(409).json({
+          success: false,
+          message: "User or Admin already registered with this email"
+        });
+      }
+    }
+
+    let profilePhotoUrl = "";
+    if (req.file) {
+      try {
+        const uploadResult = await cloudinary.uploader.upload(req.file.path, {
+          folder: "admin_profiles"
+        });
+        profilePhotoUrl = uploadResult.secure_url;
+      } finally {
+        if (fs.existsSync(req.file.path)) {
+          fs.unlinkSync(req.file.path);
+        }
+      }
+    } else if (req.body.profilePhoto) {
+      profilePhotoUrl = req.body.profilePhoto;
+    }
+
+    let hashedPassword;
+    if (password) {
+      const salt = await bcrypt.genSalt(10);
+      hashedPassword = await bcrypt.hash(password, salt);
+    }
+
+    const adminEmail = email ? email.toString().trim().toLowerCase() : `${cleanMobile}@admin.digiapp.com`;
+
+    const newAdmin = new User({
+      mobile: cleanMobile,
+      fullName: fullName.toString().trim(),
+      gender: cleanGender,
+      role: "ADMIN",
+      email: adminEmail,
+      ...(profilePhotoUrl && { profilePhoto: profilePhotoUrl }),
+      ...(hashedPassword && { password: hashedPassword }),
+      status: "Active",
+      isVerified: true
     });
+
+    if (req.body.latitude && req.body.longitude) {
+      newAdmin.location = {
+        type: "Point",
+        coordinates: [Number(req.body.longitude), Number(req.body.latitude)]
+      };
+    } else {
+      newAdmin.set('location', undefined);
+    }
 
     await newAdmin.save();
 
+    const adminResponse = newAdmin.toObject();
+    delete adminResponse.password;
+
     res.status(201).json({
+      success: true,
       message: "Admin registered successfully",
-      admin: { id: newAdmin._id, email: newAdmin.email },
+      admin: adminResponse
     });
   } catch (error) {
+    if (req.file && fs.existsSync(req.file.path)) {
+      fs.unlinkSync(req.file.path);
+    }
     console.error("Error in adminRegister:", error);
-    res.status(500).json({ message: "Server Error", error: error.message });
+    res.status(500).json({
+      success: false,
+      message: "Server Error",
+      error: error.message
+    });
   }
 };
 
@@ -89,17 +178,28 @@ exports.searchAdmins = async (req, res) => {
       return res.status(400).json({ message: "Search term is required" });
     }
 
-    // Search logic using $or
-    const admins = await Admin.find({
-      $or: [
-        { name: { $regex: query, $options: 'i' } },
-        { email: { $regex: query, $options: 'i' } }
-      ]
-    }).select('-password');
+    const [userAdmins, legacyAdmins] = await Promise.all([
+      User.find({
+        role: { $regex: /^admin$/i },
+        $or: [
+          { fullName: { $regex: query, $options: 'i' } },
+          { mobile: { $regex: query, $options: 'i' } },
+          { email: { $regex: query, $options: 'i' } }
+        ]
+      }).select('-password').lean(),
+      Admin.find({
+        $or: [
+          { name: { $regex: query, $options: 'i' } },
+          { email: { $regex: query, $options: 'i' } }
+        ]
+      }).select('-password').lean()
+    ]);
+
+    const combined = [...userAdmins, ...legacyAdmins];
 
     res.status(200).json({
-      count: admins.length,
-      admins
+      count: combined.length,
+      admins: combined
     });
   } catch (error) {
     res.status(500).json({ message: "Search failed", error: error.message });
@@ -111,20 +211,35 @@ exports.getAllAdmins = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
-    const admins = await Admin.find().select("-password")
-      .skip(skip)
-      .limit(limit)
-      .sort({ createdAt: -1 });
 
+    const userAdminQuery = { role: { $regex: /^admin$/i } };
 
+    const [userAdmins, legacyAdmins, totalUserAdmins, totalLegacyAdmins] = await Promise.all([
+      User.find(userAdminQuery)
+        .select("-password")
+        .sort({ createdAt: -1 })
+        .lean(),
+      Admin.find()
+        .select("-password")
+        .sort({ createdAt: -1 })
+        .lean(),
+      User.countDocuments(userAdminQuery),
+      Admin.countDocuments()
+    ]);
 
-    const totalAdmins = await Admin.countDocuments();
+    const combinedAdmins = [...userAdmins, ...legacyAdmins].sort(
+      (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+    );
+
+    const totalAdmins = totalUserAdmins + totalLegacyAdmins;
+    const paginatedAdmins = combinedAdmins.slice(skip, skip + limit);
+
     res.status(200).json({
       page,
       limit,
       totalAdmins,
-      admins
-
+      totalPages: Math.ceil(totalAdmins / limit),
+      admins: paginatedAdmins
     });
   } catch (error) {
     console.error("Error in getAllAdmins:", error);
@@ -134,50 +249,173 @@ exports.getAllAdmins = async (req, res) => {
 
 exports.updateAdmin = async (req, res) => {
   try {
-    const { email, password, role } = req.body;
+    const { id } = req.params;
+    const { fullName, name, mobile, gender, email, password, status } = req.body;
+
+    // Check if admin exists in User model (role: "ADMIN") or legacy Admin model
+    let admin = await User.findOne({ _id: id, role: "ADMIN" });
+    let isUserModel = true;
+
+    if (!admin) {
+      admin = await Admin.findById(id);
+      if (admin) isUserModel = false;
+    }
+
+    if (!admin) {
+      if (req.file && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      return res.status(404).json({ success: false, message: "Admin not found" });
+    }
 
     const updateData = {};
 
-    if (email) updateData.email = email;
-    if (role) updateData.role = role;
+    if (fullName || name) {
+      updateData.fullName = (fullName || name).toString().trim();
+      if (!isUserModel) updateData.name = (fullName || name).toString().trim();
+    }
+
+    if (mobile) {
+      const cleanMobile = mobile.toString().trim();
+      const existingMobile = await User.findOne({ mobile: cleanMobile, _id: { $ne: id } });
+      if (existingMobile) {
+        if (req.file && fs.existsSync(req.file.path)) {
+          fs.unlinkSync(req.file.path);
+        }
+        return res.status(409).json({
+          success: false,
+          message: "Another user or admin is already registered with this mobile number"
+        });
+      }
+      updateData.mobile = cleanMobile;
+    }
+
+    if (gender) {
+      const cleanGender = gender.toString().trim().toLowerCase();
+      const allowedGenders = ["male", "female", "other"];
+      if (!allowedGenders.includes(cleanGender)) {
+        if (req.file && fs.existsSync(req.file.path)) {
+          fs.unlinkSync(req.file.path);
+        }
+        return res.status(400).json({
+          success: false,
+          message: "Gender must be male, female, or other"
+        });
+      }
+      updateData.gender = cleanGender;
+    }
+
+    if (email) {
+      const cleanEmail = email.toString().trim().toLowerCase();
+      const existingEmail = await User.findOne({ email: cleanEmail, _id: { $ne: id } });
+      if (existingEmail) {
+        if (req.file && fs.existsSync(req.file.path)) {
+          fs.unlinkSync(req.file.path);
+        }
+        return res.status(409).json({
+          success: false,
+          message: "Another user or admin is already registered with this email"
+        });
+      }
+      updateData.email = cleanEmail;
+    }
 
     if (password) {
       const salt = await bcrypt.genSalt(10);
       updateData.password = await bcrypt.hash(password, salt);
     }
 
-    const updatedAdmin = await Admin.findByIdAndUpdate(
-      req.params.id,
-      { $set: updateData },
-      { new: true },
-    ).select("-password");
-
-    if (!updatedAdmin) {
-      return res.status(404).json({ message: "Admin not found" });
+    if (status && ["Active", "Blocked"].includes(status)) {
+      updateData.status = status;
     }
 
-    res
-      .status(200)
-      .json({ message: "Admin updated successfully", admin: updatedAdmin });
+    // Profile photo upload
+    if (req.file) {
+      try {
+        const uploadResult = await cloudinary.uploader.upload(req.file.path, {
+          folder: "admin_profiles"
+        });
+        updateData.profilePhoto = uploadResult.secure_url;
+      } finally {
+        if (fs.existsSync(req.file.path)) {
+          fs.unlinkSync(req.file.path);
+        }
+      }
+    } else if (req.body.profilePhoto) {
+      updateData.profilePhoto = req.body.profilePhoto;
+    }
+
+    let updatedAdmin = null;
+    if (isUserModel) {
+      updatedAdmin = await User.findByIdAndUpdate(
+        id,
+        { $set: updateData },
+        { new: true }
+      ).select("-password");
+    } else {
+      updatedAdmin = await Admin.findByIdAndUpdate(
+        id,
+        { $set: updateData },
+        { new: true }
+      ).select("-password");
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Admin updated successfully",
+      admin: updatedAdmin
+    });
   } catch (error) {
+    if (req.file && fs.existsSync(req.file.path)) {
+      fs.unlinkSync(req.file.path);
+    }
     console.error("Error in updateAdmin:", error);
-    res.status(500).json({ message: "Server Error", error: error.message });
+    res.status(500).json({
+      success: false,
+      message: "Server Error",
+      error: error.message
+    });
   }
 };
 
 // --- DELETE ADMIN ---
 exports.deleteAdmin = async (req, res) => {
   try {
-    const admin = await Admin.findByIdAndDelete(req.params.id);
+    const { id } = req.params;
 
+    let admin = await User.findOneAndDelete({ _id: id, role: "ADMIN" });
     if (!admin) {
-      return res.status(404).json({ message: "Admin not found" });
+      admin = await Admin.findByIdAndDelete(id);
     }
 
-    res.status(200).json({ message: "Admin deleted successfully" });
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "Admin not found"
+      });
+    }
+
+    // Optional Cloudinary photo cleanup if admin had profilePhoto
+    if (admin.profilePhoto) {
+      try {
+        const publicId = admin.profilePhoto.split('/').pop().split('.')[0];
+        await cloudinary.uploader.destroy(`admin_profiles/${publicId}`);
+      } catch (err) {
+        console.error("Cloudinary profile photo delete error:", err.message);
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Admin deleted successfully"
+    });
   } catch (error) {
     console.error("Error in deleteAdmin:", error);
-    res.status(500).json({ message: "Server Error", error: error.message });
+    res.status(500).json({
+      success: false,
+      message: "Server Error",
+      error: error.message
+    });
   }
 };
 

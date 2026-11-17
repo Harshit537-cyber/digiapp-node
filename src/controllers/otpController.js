@@ -30,8 +30,18 @@ exports.requestOtp = async (req, res) => {
     const { mobile } = req.body;
     if (!mobile) return res.status(400).json({ success: false, message: "Mobile number is required" });
 
-    await handleOtpSending(mobile);
-    const user = await User.findOne({ mobile });
+    const cleanMobile = mobile.toString().trim();
+
+    // Check if the user is an ADMIN
+    const user = await User.findOne({ mobile: cleanMobile });
+    if (user && user.role && user.role.toUpperCase() === "ADMIN") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. Admin accounts cannot log in through the user app."
+      });
+    }
+
+    await handleOtpSending(cleanMobile);
 
     res.status(200).json({
       success: true,
@@ -48,7 +58,18 @@ exports.resendOtp = async (req, res) => {
     const { mobile } = req.body;
     if (!mobile) return res.status(400).json({ success: false, message: "Mobile number is required" });
 
-    await handleOtpSending(mobile);
+    const cleanMobile = mobile.toString().trim();
+
+    // Check if the user is an ADMIN
+    const user = await User.findOne({ mobile: cleanMobile });
+    if (user && user.role && user.role.toUpperCase() === "ADMIN") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. Admin accounts cannot log in through the user app."
+      });
+    }
+
+    await handleOtpSending(cleanMobile);
 
     res.status(200).json({
       success: true,
@@ -66,16 +87,25 @@ exports.verifyOtp = async (req, res) => {
       return res.status(400).json({ success: false, message: "Details missing" });
     }
 
-    const otpRecord = await Otp.findOne({ mobile, otp });
+    const cleanMobile = mobile.toString().trim();
+
+    const otpRecord = await Otp.findOne({ mobile: cleanMobile, otp });
     if (!otpRecord) {
       return res.status(400).json({ success: false, message: "Invalid or expired OTP" });
     }
 
     await Otp.deleteOne({ _id: otpRecord._id });
     
-    const user = await User.findOne({ mobile });
+    const user = await User.findOne({ mobile: cleanMobile });
 
     if (user) {
+      if (user.role && user.role.toUpperCase() === "ADMIN") {
+        return res.status(403).json({
+          success: false,
+          message: "Access denied. Admin accounts cannot log in through the user app."
+        });
+      }
+
       const token = jwt.sign(
         { userId: user._id }, 
         process.env.JWT_SECRET , 
