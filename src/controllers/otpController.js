@@ -37,7 +37,7 @@ exports.requestOtp = async (req, res) => {
     if (user && user.role && user.role.toUpperCase() === "ADMIN") {
       return res.status(403).json({
         success: false,
-        message: "Access denied. Admin accounts cannot log in through the user app."
+        message: "This account is associated with a restricted account type and cannot access this application"
       });
     }
 
@@ -65,7 +65,7 @@ exports.resendOtp = async (req, res) => {
     if (user && user.role && user.role.toUpperCase() === "ADMIN") {
       return res.status(403).json({
         success: false,
-        message: "Access denied. Admin accounts cannot log in through the user app."
+        message: "This account is associated with a restricted account type and cannot access this application"
       });
     }
 
@@ -95,32 +95,32 @@ exports.verifyOtp = async (req, res) => {
     }
 
     await Otp.deleteOne({ _id: otpRecord._id });
-    
+
     const user = await User.findOne({ mobile: cleanMobile });
 
     if (user) {
       if (user.role && user.role.toUpperCase() === "ADMIN") {
         return res.status(403).json({
           success: false,
-          message: "Access denied. Admin accounts cannot log in through the user app."
+          message: "This account is associated with a restricted account type and cannot access this application"
         });
       }
 
       const token = jwt.sign(
-        { userId: user._id }, 
-        process.env.JWT_SECRET , 
-        { expiresIn: "30d" } 
+        { userId: user._id },
+        process.env.JWT_SECRET,
+        { expiresIn: "30d" }
       );
 
       const userResponse = user.toObject();
       delete userResponse.password;
-       delete userResponse.token;
+      delete userResponse.token;
 
       return res.status(200).json({
         success: true,
         newUser: false,
         message: "Login successful",
-        token: token, 
+        token: token,
         user: userResponse
       });
 
@@ -141,16 +141,16 @@ exports.verifyOtp = async (req, res) => {
 
 const handleAdminOtpSending = async (mobile) => {
   const adminUser = await User.findOne({ mobile, role: "ADMIN" });
-  
+
   if (!adminUser) {
     throw new Error("Access Denied: Mobile number not registered as Admin.");
   }
 
-  const otp = Math.floor(100000 + Math.random() * 900000).toString(); 
-  
+  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
   await Otp.findOneAndUpdate(
-    { mobile }, 
-    { otp, createdAt: new Date() }, 
+    { mobile },
+    { otp, createdAt: new Date() },
     { upsert: true, new: true }
   );
 
@@ -202,7 +202,7 @@ exports.verifyAdminOtp = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid OTP" });
     }
 
-    const otpAge = (new Date() - otpRecord.createdAt) / 1000 / 60; 
+    const otpAge = (new Date() - otpRecord.createdAt) / 1000 / 60;
     if (otpAge > 5) {
       await Otp.deleteOne({ _id: otpRecord._id });
       return res.status(400).json({ success: false, message: "OTP has expired" });
@@ -214,22 +214,22 @@ exports.verifyAdminOtp = async (req, res) => {
     }
 
     await Otp.deleteOne({ _id: otpRecord._id });
-    
+
     const token = jwt.sign(
-      { userId: user._id, role: user.role }, 
-      process.env.JWT_SECRET, 
-      { expiresIn: "30d" } 
+      { userId: user._id, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "30d" }
     );
 
     const adminData = user.toObject();
     delete adminData.password;
     delete adminData.fcmToken;
-    if(adminData.token) delete adminData.token; 
+    if (adminData.token) delete adminData.token;
 
     return res.status(200).json({
       success: true,
       message: "Admin login successful",
-      token: token, 
+      token: token,
       user: adminData
     });
 
