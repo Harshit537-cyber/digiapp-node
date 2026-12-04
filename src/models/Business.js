@@ -90,6 +90,10 @@ const businessSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    coverPhoto: {
+      type: String,
+      default: "",
+    },
     services: [serviceSchema],
   },
   { timestamps: true },

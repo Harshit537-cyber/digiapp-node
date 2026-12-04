@@ -420,6 +420,7 @@ const getAllBusinesses = async (req, res) => {
 
       return {
         ...b,
+        coverPhoto: b.coverPhoto || "",
         category: catLookup[b.category?.toString()] || null,
         averageRating: ratingInfo ? parseFloat(ratingInfo.averageRating.toFixed(1)) : 0,
         totalReviews: ratingInfo ? ratingInfo.totalReviews : 0,

@@ -501,13 +501,24 @@ if (lat && lng) {
     filter.status = "active";
 
 
-    const jobs = await Job.find(filter).sort({ isFeatured: -1,createdAt: -1 });
+    const jobs = await Job.find(filter)
+      .populate("category", "name")
+      .sort({ isFeatured: -1, createdAt: -1 })
+      .lean();
+
+    const formattedJobs = jobs.map((job) => ({
+      ...job,
+      category:
+        job.category && typeof job.category === "object"
+          ? job.category.name
+          : job.category,
+    }));
 
     res.status(200).json({
       success: true,
       isLoggedIn: isLoggedIn,
-      count: jobs.length,
-      data: jobs,
+      count: formattedJobs.length,
+      data: formattedJobs,
     });
   } catch (error) {
     res.status(500).json({

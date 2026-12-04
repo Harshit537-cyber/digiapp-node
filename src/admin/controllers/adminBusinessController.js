@@ -705,3 +705,90 @@ exports.updateBusinessStatus = async (req, res) => {
         });
     }
 };
+
+// --- ADD / UPDATE COVER PHOTO FOR A BUSINESS (ADMIN ONLY - VERIFIED FROM USER MODEL) ---
+exports.addBusinessCoverPhoto = async (req, res) => {
+    const cleanupFile = () => {
+        if (req.file && fs.existsSync(req.file.path)) {
+            fs.unlinkSync(req.file.path);
+        }
+    };
+
+    try {
+        const { id } = req.params;
+        const adminId = req.user.id || req.user.userId || req.user._id;
+
+        // Verify Admin directly from User model with role === "ADMIN"
+        if (!adminId || !mongoose.Types.ObjectId.isValid(adminId)) {
+            cleanupFile();
+            return res.status(403).json({
+                success: false,
+                message: "Access denied. Invalid admin credentials."
+            });
+        }
+
+        const adminUser = await User.findOne({ _id: adminId, role: "ADMIN" });
+        if (!adminUser) {
+            cleanupFile();
+            return res.status(403).json({
+                success: false,
+                message: "Access denied. Only verified Admins can add a cover photo."
+            });
+        }
+
+        if (adminUser.status === "Blocked") {
+            cleanupFile();
+            return res.status(403).json({
+                success: false,
+                message: "Access denied. Your admin account is blocked."
+            });
+        }
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            cleanupFile();
+            return res.status(400).json({
+                success: false,
+                message: "Invalid business ID"
+            });
+        }
+
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                message: "Cover photo image is required"
+            });
+        }
+
+        const business = await Business.findById(id);
+        if (!business) {
+            cleanupFile();
+            return res.status(404).json({
+                success: false,
+                message: "Business not found"
+            });
+        }
+
+        // Upload new cover photo to Cloudinary
+        const coverPhotoUrl = await uploadToCloudinary(req.file.path);
+
+        const updatedBusiness = await Business.findByIdAndUpdate(
+            id,
+            { $set: { coverPhoto: coverPhotoUrl } },
+            { new: true }
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Business cover photo updated successfully",
+            coverPhoto: updatedBusiness.coverPhoto,
+            business: updatedBusiness
+        });
+    } catch (error) {
+        cleanupFile();
+        return res.status(500).json({
+            success: false,
+            message: "Server Error",
+            error: error.message
+        });
+    }
+};

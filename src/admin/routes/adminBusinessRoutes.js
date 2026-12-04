@@ -19,6 +19,7 @@ router.post('/create-for-user', businessUploadFields, adminBusinessController.cr
 router.get('/all', adminBusinessController.getAllBusiness);
 router.get('/:id', adminBusinessController.getBusinessById);
 router.put('/update/:id', businessUploadFields, adminBusinessController.updateBusiness);
+router.put('/cover-photo/:id', upload.single('coverPhoto'), adminBusinessController.addBusinessCoverPhoto);
 router.delete('/delete/:id', adminBusinessController.deleteBusiness);
 router.patch("/update-status/:id", verifyAdmin, adminBusinessController.updateBusinessStatus)
 router.patch('/toggle-status/:id', adminBusinessController.toggleBlockBusiness);
