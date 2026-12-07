@@ -47,6 +47,10 @@ const businessSchema = new mongoose.Schema(
         type: String,
       },
     },
+    locationName: {
+      type: String,
+      default: "",
+    },
     // address: { type: String, required: true },
 
     // Owner Details

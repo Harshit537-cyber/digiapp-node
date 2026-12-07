@@ -94,7 +94,7 @@ const registerBusiness = async (req, res) => {
     }
     console.log(req.body)
 
-    const { businessName, details, category, subCategory, location, address, ownerName, mobileNumber, whatsappNumber } = req.body;
+    const { businessName, details, category, subCategory, location, address, locationName, ownerName, mobileNumber, whatsappNumber } = req.body;
     const { businessImages, nationalId, ownerImage } = req.files || {};
 
     if (!businessImages || businessImages.length === 0) {
@@ -134,6 +134,13 @@ const registerBusiness = async (req, res) => {
     const nationalIdUrl = await uploadToCloudinary(nationalId[0].path);
     const ownerImageUrl = await uploadToCloudinary(ownerImage[0].path);
 
+    const resolvedLocationName = (
+      locationName ||
+      address ||
+      (location && (location.locationName || location.address)) ||
+      ""
+    ).toString().trim();
+
     const businessData = {
       userId,
       businessName,
@@ -141,6 +148,7 @@ const registerBusiness = async (req, res) => {
       category,
       subCategory: cleanSubCategory,
       location,
+      locationName: resolvedLocationName,
       address,
       ownerName,
       mobileNumber,
@@ -1152,12 +1160,19 @@ const getMyPostedBusinesses = async (req, res) => {
 
     const businesses = await Business.find({
       userId: new mongoose.Types.ObjectId(idFromToken)
-    }).sort({ createdAt: -1 });
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const formattedBusinesses = businesses.map((b) => ({
+      ...b,
+      locationName: b.locationName || b.location?.address || "",
+    }));
 
     res.status(200).json({
       success: true,
-      count: businesses.length,
-      data: businesses,
+      count: formattedBusinesses.length,
+      data: formattedBusinesses,
     });
   } catch (error) {
     res.status(500).json({
