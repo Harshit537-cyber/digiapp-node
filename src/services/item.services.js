@@ -9,31 +9,81 @@ const createItem = async (data) => {
   return await Item.create(data);
 };
 
-/* ---------------- GET ALL (FEATURED FIRST) ---------------- */
-const getAllItems = async (page = 1, limit = 10, category, subCategory,lat, lng, radius) => {
-  const skip = (page - 1) * limit;
+/* ---------------- GET ALL (5KM BUCKETS + FEATURED FIRST + LATEST) ---------------- */
+const getAllItems = async (page = 1, limit = 10, category, subCategory, lat, lng, radius) => {
+  const pageNum = Number(page) || 1;
+  const limitNum = Number(limit) || 10;
+  const skip = (pageNum - 1) * limitNum;
 
- let query = { isActive: true };
+  let query = { isActive: true };
 
- if (category) {
-    query.category = category;
+  if (category) {
+    query.category = mongoose.Types.ObjectId.isValid(category)
+      ? new mongoose.Types.ObjectId(category)
+      : category;
   }
 
   if (subCategory) {
     query.subCategory = subCategory;
   }
 
-  if (lat && lng && radius) {
-    const radiusInKm = parseFloat(radius);
-    if (!isNaN(radiusInKm) && radiusInKm > 0) {
-      const radiusInRadians = radiusInKm / 6378.1;
+  if (lat && lng && !isNaN(parseFloat(lat)) && !isNaN(parseFloat(lng))) {
+    const geoNearStage = {
+      near: {
+        type: "Point",
+        coordinates: [parseFloat(lng), parseFloat(lat)],
+      },
+      distanceField: "distance",
+      query,
+      spherical: true,
+    };
 
-      query.location = {
-        $geoWithin: {
-          $centerSphere: [[parseFloat(lng), parseFloat(lat)], radiusInRadians],
-        },
-      };
+    if (radius) {
+      const radiusInKm = parseFloat(radius);
+      if (!isNaN(radiusInKm) && radiusInKm > 0) {
+        geoNearStage.maxDistance = radiusInKm * 1000;
+      }
     }
+
+    const pipeline = [
+      { $geoNear: geoNearStage },
+      {
+        $addFields: {
+          distanceBucket: {
+            $floor: { $divide: ["$distance", 5000] },
+          },
+        },
+      },
+      {
+        $sort: {
+          distanceBucket: 1,
+          isFeatured: -1,
+          createdAt: -1,
+        },
+      },
+      {
+        $facet: {
+          metadata: [{ $count: "total" }],
+          data: [{ $skip: skip }, { $limit: limitNum }],
+        },
+      },
+    ];
+
+    const result = await Item.aggregate(pipeline);
+    const items = result[0]?.data || [];
+    const totalItems = result[0]?.metadata[0]?.total || 0;
+
+    await Item.populate(items, { path: "user", select: "name" });
+
+    return {
+      items,
+      pagination: {
+        totalItems,
+        totalPages: Math.ceil(totalItems / limitNum),
+        currentPage: pageNum,
+        limit: limitNum,
+      },
+    };
   }
 
   const totalItems = await Item.countDocuments(query);
@@ -41,16 +91,16 @@ const getAllItems = async (page = 1, limit = 10, category, subCategory,lat, lng,
   const items = await Item.find(query)
     .sort({ isFeatured: -1, createdAt: -1 })
     .skip(skip)
-    .limit(limit)
+    .limit(limitNum)
     .populate("user", "name");
 
   return {
     items,
     pagination: {
       totalItems,
-      totalPages: Math.ceil(totalItems / limit),
-      currentPage: Number(page),
-      limit: Number(limit),
+      totalPages: Math.ceil(totalItems / limitNum),
+      currentPage: pageNum,
+      limit: limitNum,
     },
   };
 };
