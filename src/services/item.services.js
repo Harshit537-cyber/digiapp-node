@@ -23,15 +23,17 @@ const getAllItems = async (page = 1, limit = 10, category, subCategory,lat, lng,
     query.subCategory = subCategory;
   }
 
-if (lat && lng) {
-    const radiusInKm = radius ? parseFloat(radius) : 5; // Default 5km radius
-    const radiusInRadians = radiusInKm / 6378.1;
+  if (lat && lng && radius) {
+    const radiusInKm = parseFloat(radius);
+    if (!isNaN(radiusInKm) && radiusInKm > 0) {
+      const radiusInRadians = radiusInKm / 6378.1;
 
-    query.location = {
-      $geoWithin: {
-        $centerSphere: [[parseFloat(lng), parseFloat(lat)], radiusInRadians],
-      },
-    };
+      query.location = {
+        $geoWithin: {
+          $centerSphere: [[parseFloat(lng), parseFloat(lat)], radiusInRadians],
+        },
+      };
+    }
   }
 
   const totalItems = await Item.countDocuments(query);
