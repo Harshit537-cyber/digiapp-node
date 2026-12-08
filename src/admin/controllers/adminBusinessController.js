@@ -137,7 +137,7 @@ exports.createBusinessByAdmin = async (req, res) => {
         const matchedSubCategory = Array.isArray(categoryDoc.subCategory)
             ? categoryDoc.subCategory.find(
                 s => String(s).trim().replace(/\r/g, '').toLowerCase() === cleanSubCategory.toLowerCase()
-              )
+            )
             : null;
 
         if (!matchedSubCategory) {
@@ -765,6 +765,16 @@ exports.addBusinessCoverPhoto = async (req, res) => {
             return res.status(404).json({
                 success: false,
                 message: "Business not found"
+            });
+        }
+
+        // Only allow Trial and Lite businesses
+        const planName = (business.subscription?.planName || "").toLowerCase();
+        if (!["trial", "lite"].includes(planName)) {
+            cleanupFile();
+            return res.status(403).json({
+                success: false,
+                message: `Cover photo can only be added for Trial and Lite businesses. Current plan: ${business.subscription?.planName || "None"}`
             });
         }
 
