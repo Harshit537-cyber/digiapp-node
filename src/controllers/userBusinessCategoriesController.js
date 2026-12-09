@@ -74,7 +74,7 @@ exports.getSubCategoriesByCategoryId = async (req, res) => {
 exports.getBusinessesBySubCategory =  async (req, res) => {
   try {
     const { subCategory, categoryId, lat, lng } = req.query;
-    const radius = Math.min(parseInt(req.query.radius) || 5, 300); 
+    const parsedRadius = req.query.radius ? parseFloat(req.query.radius) : null;
 
     if (!subCategory || !categoryId) {
       return res.status(400).json({
@@ -86,22 +86,25 @@ exports.getBusinessesBySubCategory =  async (req, res) => {
     let pipeline = [];
 
     if (lat && lng) {
-      pipeline.push({
-        $geoNear: {
-          near: {
-            type: "Point",
-            coordinates: [parseFloat(lng), parseFloat(lat)],
-          },
-          distanceField: "distance",
-          maxDistance: radius * 1000,
-          query: { 
-            category: new mongoose.Types.ObjectId(categoryId),
-            subCategory: { $regex: `^${subCategory.trim()}$`, $options: 'i' },
-          status: { $in: ['Approved', 'Active'] }
-          },
-          spherical: true,
+      const geoNearStage = {
+        near: {
+          type: "Point",
+          coordinates: [parseFloat(lng), parseFloat(lat)],
         },
-      });
+        distanceField: "distance",
+        query: {
+          category: new mongoose.Types.ObjectId(categoryId),
+          subCategory: { $regex: `^${subCategory.trim()}$`, $options: 'i' },
+          status: { $in: ['Approved', 'Active'] }
+        },
+        spherical: true,
+      };
+
+      if (parsedRadius && !isNaN(parsedRadius) && parsedRadius > 0) {
+        geoNearStage.maxDistance = Math.min(parsedRadius, 300) * 1000;
+      }
+
+      pipeline.push({ $geoNear: geoNearStage });
     } else {
       pipeline.push({
         $match: {
@@ -154,8 +157,8 @@ exports.getBusinessesBySubCategory =  async (req, res) => {
         return a.distanceBucket - b.distanceBucket;
       }
 
-      const aIsTrusted = a.badge && a.badge.includes("Trusted") ? 1 : 0;
-      const bIsTrusted = b.badge && b.badge.includes("Trusted") ? 1 : 0;
+      const aIsTrusted = (a.subscription?.planName === "Pro+" || (a.badge && a.badge.includes("Trusted"))) ? 1 : 0;
+      const bIsTrusted = (b.subscription?.planName === "Pro+" || (b.badge && b.badge.includes("Trusted"))) ? 1 : 0;
       if (aIsTrusted !== bIsTrusted) {
         return bIsTrusted - aIsTrusted; 
       }
