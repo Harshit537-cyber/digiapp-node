@@ -55,10 +55,9 @@ exports.getAllBusiness = async (req, res) => {
 
         const formattedBusinesses = businesses.map(b => {
             const catName = b.category && typeof b.category === 'object' ? b.category.name : b.category;
-            const catId = b.category && typeof b.category === 'object' ? b.category._id : b.category;
             return {
                 ...b,
-                categoryId: catId,
+                categoryId: catName || b.category,
                 categoryName: catName || null,
                 category: catName || b.category
             };

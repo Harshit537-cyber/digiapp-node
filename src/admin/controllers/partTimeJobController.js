@@ -372,6 +372,7 @@ exports.getRegularUserJobs = async (req, res) => {
 
         const jobs = await Job.find(query)
             .populate("userId", "fullName role profilePhoto mobile") 
+            .populate("category", "name")
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limitNum)
@@ -385,6 +386,10 @@ const jobsWithUnlockDetails = await Promise.all(
 
                 return {
                     ...job,
+                    category:
+                        job.category && typeof job.category === "object"
+                            ? job.category.name
+                            : job.category,
                     jobUnlockCount: unlocks.length,
                     unlockedByUsers: unlocks.map(u => u.userId) 
                 };
