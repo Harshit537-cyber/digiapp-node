@@ -31,14 +31,14 @@ router.delete('/unsave/:itemId', verifyToken, itemController.unsaveItem);
 router.post(
   '/post-item',
   verifyToken,
-  upload.array('images', 3),
+  upload.array('images', 5),
   itemController.postItem
 );
 
 router.put(
   '/update/:id',
   verifyToken,
-  upload.array('images', 3),
+  upload.array('images', 5),
   itemController.updateItem
 );
 
