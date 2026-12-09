@@ -36,15 +36,62 @@ const getAllBusinesses = async (page = 1, limit = 10, lat, lng, radius = null) =
       });
     } else {
       pipeline.push({ $match: { status: 'Approved', isBlocked: { $ne: true } } });
-      pipeline.push({ $sort: { createdAt: -1 } });
+      pipeline.push({ $addFields: { distance: 0 } });
     }
 
-    pipeline.push({
-      $facet: {
-        metadata: [{ $count: "total" }],
-        data: [{ $skip: skip }, { $limit: limit }],
+    pipeline.push(
+      {
+        $lookup: {
+          from: "reviews",
+          localField: "_id",
+          foreignField: "businessId",
+          as: "reviewsList",
+        },
       },
-    });
+      {
+        $addFields: {
+          distanceBucket: {
+            $floor: { $divide: [{ $ifNull: ["$distance", 0] }, 5000] },
+          },
+          isTrusted: {
+            $cond: [
+              {
+                $or: [
+                  { $eq: ["$subscription.planName", "Pro+"] },
+                  { $in: ["Trusted", { $ifNull: ["$badge", []] }] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+          averageRating: {
+            $cond: [
+              { $gt: [{ $size: "$reviewsList" }, 0] },
+              { $round: [{ $avg: "$reviewsList.rating" }, 1] },
+              0,
+            ],
+          },
+          totalReviews: { $size: "$reviewsList" },
+        },
+      },
+      { $project: { reviewsList: 0 } },
+      {
+        $sort: {
+          distanceBucket: 1,
+          isTrusted: -1,
+          averageRating: -1,
+          distance: 1,
+          createdAt: -1,
+        },
+      },
+      {
+        $facet: {
+          metadata: [{ $count: "total" }],
+          data: [{ $skip: skip }, { $limit: limit }],
+        },
+      }
+    );
 
     const result = await Business.aggregate(pipeline);
     const businesses = result[0].data;

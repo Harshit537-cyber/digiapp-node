@@ -117,8 +117,8 @@ const registerBusiness = async (req, res) => {
     const cleanSubCategory = String(subCategory || "").trim().replace(/\r/g, '');
     const matchedSubCategory = Array.isArray(catData.subCategory)
       ? catData.subCategory.find(
-          s => String(s).trim().replace(/\r/g, '').toLowerCase() === cleanSubCategory.toLowerCase()
-        )
+        s => String(s).trim().replace(/\r/g, '').toLowerCase() === cleanSubCategory.toLowerCase()
+      )
       : null;
 
     if (!matchedSubCategory) {
@@ -413,55 +413,17 @@ const getAllBusinesses = async (req, res) => {
     const catLookup = {};
     categoriesFromDb.forEach(c => { catLookup[c._id.toString()] = c.name; });
 
-    const businessIds = businesses.map(b => new mongoose.Types.ObjectId(b._id));
-    const ratingsData = await Review.aggregate([
-      { $match: { businessId: { $in: businessIds } } },
-      { $group: { _id: "$businessId", averageRating: { $avg: "$rating" }, totalReviews: { $sum: 1 } } }
-    ]);
-
-    const businessesWithRatings = businesses.map(business => {
-      const b = business;
-      const ratingInfo = ratingsData.find(r => r._id.toString() === b._id.toString());
-
-      const distInKm = b.distance ? b.distance / 1000 : 0;
-      const distanceBucket = Math.floor(distInKm / 5);
+    const businessesWithRatings = businesses.map((business) => {
+      const { isTrusted, ...b } = business;
 
       return {
         ...b,
         coverPhoto: b.coverPhoto || "",
         category: catLookup[b.category?.toString()] || null,
-        averageRating: ratingInfo ? parseFloat(ratingInfo.averageRating.toFixed(1)) : 0,
-        totalReviews: ratingInfo ? ratingInfo.totalReviews : 0,
-        distanceBucket: distanceBucket
+        averageRating: typeof b.averageRating === "number" ? b.averageRating : 0,
+        totalReviews: typeof b.totalReviews === "number" ? b.totalReviews : 0,
+        distanceBucket: typeof b.distanceBucket === "number" ? b.distanceBucket : 0,
       };
-    });
-
-    const getPlanPriority = (business) => {
-      if (business.subscription?.planName === "Pro+" || (business.badge && business.badge.includes("Trusted"))) {
-        return 3;
-      }
-      if (business.subscription?.planName === "Lite" || (business.badge && business.badge.includes("Verified"))) {
-        return 2;
-      }
-      return 1;
-    };
-
-    businessesWithRatings.sort((a, b) => {
-      if (a.distanceBucket !== b.distanceBucket) {
-        return a.distanceBucket - b.distanceBucket;
-      }
-
-      const aPriority = getPlanPriority(a);
-      const bPriority = getPlanPriority(b);
-      if (bPriority !== aPriority) {
-        return bPriority - aPriority;
-      }
-
-      if (b.averageRating !== a.averageRating) {
-        return b.averageRating - a.averageRating;
-      }
-
-      return 0;
     });
 
     let finalData = { ...result, businesses: businessesWithRatings };
