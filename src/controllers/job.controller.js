@@ -545,12 +545,23 @@ const getMyPostedJobs = async (req, res) => {
       query.jobCategory = req.query.category;
     }
 
-    const jobs = await Job.find(query).sort({ createdAt: -1 });
+    const jobs = await Job.find(query)
+      .populate("category", "name")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const formattedJobs = jobs.map((job) => ({
+      ...job,
+      category:
+        job.category && typeof job.category === "object"
+          ? job.category.name
+          : job.category,
+    }));
 
     res.status(200).json({
       success: true,
-      count: jobs.length,
-      data: jobs,
+      count: formattedJobs.length,
+      data: formattedJobs,
     });
   } catch (error) {
     res.status(500).json({
