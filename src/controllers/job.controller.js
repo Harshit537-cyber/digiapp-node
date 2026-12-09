@@ -62,15 +62,18 @@ const postJob = async (req, res) => {
     
     req.body.jobCategory = config.label;
 
+    const isFeaturedBool = isFeatured === true || String(isFeatured).toLowerCase() === "true";
+    req.body.isFeatured = isFeaturedBool;
+
     const FEATURED_CREDITS = (jobCategory === "LOCAL_JOB") ? 10 : 50;
-    const totalCredits = isFeatured ? config.credits + FEATURED_CREDITS : config.credits;
+    const totalCredits = isFeaturedBool ? config.credits + FEATURED_CREDITS : config.credits;
 
         req.body.creditsSpent = totalCredits; 
 
  let daysToExpire = 7; 
     
     if (jobCategory === "LOCAL_JOB") {
-        daysToExpire = isFeatured ? 3 : 7; 
+        daysToExpire = isFeaturedBool ? 3 : 7; 
     } else if (jobCategory === "PART_TIME_JOB" || jobCategory === "FULL_TIME_JOB") {
         daysToExpire = 15; 
     }
@@ -101,7 +104,7 @@ const postJob = async (req, res) => {
       userId: creatorId,
       type: "DEBIT",
       amount: totalCredits,
-      reason: isFeatured ? "POST_FEATURED_JOB" : "POST_JOB",
+      reason: isFeaturedBool ? "POST_FEATURED_JOB" : "POST_JOB",
       referenceId: job._id,
       balanceAfter: user.credits
     }], { session });
