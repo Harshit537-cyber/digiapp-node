@@ -92,11 +92,21 @@ exports.getAllBusiness = async (req, res) => {
 // --- GET A SINGLE BUSINESS BY ID ---
 exports.getBusinessById = async (req, res) => {
     try {
-        const business = await Business.findById(req.params.id).populate('userId', 'name email');
+        const business = await Business.findById(req.params.id)
+            .populate('userId', 'name email')
+            .populate('category', 'name')
+            .lean();
         if (!business) {
             return res.status(404).json({ success: false, message: "Business not found with this ID." });
         }
-        res.status(200).json({ success: true, data: business });
+        const formattedBusiness = {
+            ...business,
+            category:
+                business.category && typeof business.category === 'object'
+                    ? business.category.name
+                    : business.category
+        };
+        res.status(200).json({ success: true, data: formattedBusiness });
     } catch (error) {
         console.error("Error fetching business by ID:", error);
         res.status(500).json({ success: false, message: "Server Error: " + error.message });
