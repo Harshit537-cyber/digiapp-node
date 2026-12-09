@@ -32,6 +32,10 @@ const chatSocket = (io) => {
         });
 
         await newMessage.save();
+        await newMessage.populate([
+          { path: "sender", select: "fullName profilePhoto" },
+          { path: "receiver", select: "fullName profilePhoto" },
+        ]);
 
         io.to(roomID).emit("receive_message", newMessage);
       } catch (err) {
