@@ -100,8 +100,8 @@ const registerBusiness = async (req, res) => {
     if (!businessImages || businessImages.length === 0) {
       return res.status(400).json({ success: false, message: "Business image upload must compulsory" });
     }
-    if (businessImages.length > 1) {
-      return res.status(400).json({ success: false, message: "In Free Trial You have upload only 1 image." });
+    if (businessImages.length > 5) {
+      return res.status(400).json({ success: false, message: "You can upload a maximum of 5 business images." });
     }
 
     if (!nationalId || !ownerImage) {
@@ -209,10 +209,10 @@ const addBusinessServiceListing = async (req, res) => {
       });
     }
 
-    if (business.subscription.planName === "Trial") {
+    if (!business.subscription?.planName || business.subscription.planName === "None") {
       return res.status(403).json({
         success: false,
-        message: "Service listings are not allowed in the Free Trial. Please upgrade."
+        message: "Service listings are not allowed without an active plan. Please upgrade."
       });
     }
 
@@ -315,7 +315,7 @@ const addGalleryImages = async (req, res) => {
     const plan = business.subscription.planName;
     let limit = 0;
 
-    if (plan === "Lite") {
+    if (plan === "Lite" || plan === "Trial") {
       limit = 5;
     } else if (plan === "Pro+") {
       limit = 15;
